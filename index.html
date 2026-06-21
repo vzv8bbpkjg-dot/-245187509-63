@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>プロット管理アプリ 完全版</title>
+
+<link rel="manifest" href="manifest.json">
+
+<meta name="theme-color" content="#f5f5f7">
+
+<style>
+
+/* ===== 基本 ===== */
+*{
+box-sizing:border-box;
+}
+
+body{
+margin:0;
+padding:16px;
+font-family:-apple-system,sans-serif;
+background:#f5f5f7;
+overflow-x:hidden;
+}
+
+.container{
+max-width:720px;
+margin:auto;
+}
+
+/* ===== カード ===== */
+.card{
+background:#fff;
+padding:14px;
+border-radius:14px;
+margin-bottom:14px;
+box-shadow:0 4px 16px rgba(0,0,0,.08);
+overflow:hidden;
+}
+
+/* ===== 入力 ===== */
+input,textarea{
+width:100%;
+padding:10px;
+margin-bottom:10px;
+border:1px solid #ddd;
+border-radius:10px;
+font-size:15px;
+outline:none;
+}
+
+textarea{
+resize:vertical;
+}
+
+/* ===== ボタン ===== */
+button{
+border:none;
+border-radius:10px;
+padding:10px;
+font-size:15px;
+cursor:pointer;
+}
+
+.saveBtn{
+width:100%;
+background:#007aff;
+color:#fff;
+margin-top:6px;
+}
+
+.addBtn{
+width:100%;
+background:#34c759;
+color:#fff;
+margin-top:6px;
+}
+
+.deleteBtn{
+width:100%;
+background:#ff3b30;
+color:#fff;
+margin-top:10px;
+}
+
+/* ===== シーン ===== */
+.scene{
+position:relative;
+margin-top:14px;
+padding:12px;
+border-radius:12px;
+background:#fff;
+border:1px solid #eee;
+word-break:break-word;
+}
+
+/* ボタン群 */
+.sceneBtns{
+position:absolute;
+top:8px;
+right:8px;
+display:flex;
+gap:6px;
+}
+
+.sceneBtns button{
+width:32px;
+height:32px;
+padding:0;
+border-radius:50%;
+color:#fff;
+font-size:14px;
+}
+
+/* 色 */
+.upBtn{background:#007aff;}
+.downBtn{background:#34c759;}
+.deleteSceneBtn{background:#ff3b30;}
+
+/* 画像 */
+.scene img{
+width:100%;
+max-height:220px;
+object-fit:cover;
+border-radius:10px;
+margin-top:10px;
+}
+
+/* メタ情報 */
+.meta{
+font-size:13px;
+color:#666;
+margin-bottom:8px;
+word-break:break-word;
+}
+
+/* カラー */
+.colorBox{
+display:flex;
+align-items:center;
+gap:8px;
+margin-bottom:10px;
+}
+
+.colorLabel{
+font-size:12px;
+color:#666;
+min-width:40px;
+}
+
+/* 見出し */
+h2,h3{
+margin:6px 0;
+word-break:break-word;
+}
+
+p{
+margin:6px 0;
+word-break:break-word;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+<!-- 入力 -->
+<div class="card">
+
+<input id="title" placeholder="タイトル">
+<input id="genre" placeholder="ジャンル">
+<input id="tags" placeholder="タグ">
+<input type="date" id="date">
+<input type="time" id="time">
+
+<div id="sceneContainer"></div>
+
+<button class="addBtn" onclick="addScene()">＋ シーン追加</button>
+<button class="saveBtn" id="saveBtn" onclick="savePlot()">保存</button>
+
+</div>
+
+<!-- 一覧 -->
+<div id="plotList"></div>
+
+</div>
+
+<script>
+
+let db;
+let editingId = null;
+
+const sceneContainer = document.getElementById("sceneContainer");
+const plotList = document.getElementById("plotList");
+
+// ===== DB =====
+const request = indexedDB.open("plotDB",1);
+
+request.onupgradeneeded = (e)=>{
+const db = e.target.result;
+if(!db.objectStoreNames.contains("plots")){
+db.createObjectStore("plots",{keyPath:"id",autoIncrement:true});
+}
+};
+
+request.onsuccess = (e)=>{
+db = e.target.result;
+addScene();
+loadPlots();
+};
+
+// ===== シーン追加 =====
+function addScene(data={}){
+
+const div=document.createElement("div");
+div.className="scene";
+div.style.background=data.color||"#fff";
+
+div.innerHTML=`
+<div class="sceneBtns">
+<button class="upBtn" onclick="moveUp(this)">↑</button>
+<button class="downBtn" onclick="moveDown(this)">↓</button>
+<button class="deleteSceneBtn" onclick="deleteScene(this)">✕</button>
+</div>
+
+<input class="sceneTitle" placeholder="シーン名" value="${data.title||""}">
+<input class="scenePlace" placeholder="場所" value="${data.place||""}">
+<input class="sceneCharacters" placeholder="登場人物" value="${data.characters||""}">
+
+<div class="colorBox">
+<span class="colorLabel">色</span>
+<input type="color" class="sceneColor" value="${data.color||"#ffffff"}">
+</div>
+
+<textarea class="sceneMemo" rows="4">${data.memo||""}</textarea>
+
+<input type="file" class="sceneImage" accept="image/*">
+
+<div class="preview">
+${data.image?`<img src="${data.image}">`:""}
+</div>
+`;
+
+const colorInput=div.querySelector(".sceneColor");
+colorInput.addEventListener("input",()=>{
+div.style.background=colorInput.value;
+});
+
+const fileInput=div.querySelector(".sceneImage");
+fileInput.addEventListener("change",function(){
+const file=this.files[0];
+if(!file) return;
+
+const reader=new FileReader();
+reader.onload=e=>{
+div.querySelector(".preview").innerHTML=
+`<img src="${e.target.result}">`;
+};
+reader.readAsDataURL(file);
+});
+
+sceneContainer.appendChild(div);
+}
+
+// ===== 削除 =====
+function deleteScene(btn){
+if(document.querySelectorAll(".scene").length<=1){
+alert("最低1シーン必要");
+return;
+}
+btn.closest(".scene").remove();
+}
+
+// ===== 並び替え =====
+function moveUp(btn){
+const s=btn.closest(".scene");
+const p=s.previousElementSibling;
+if(p) sceneContainer.insertBefore(s,p);
+}
+
+function moveDown(btn){
+const s=btn.closest(".scene");
+const n=s.nextElementSibling;
+if(n) sceneContainer.insertBefore(n,s);
+}
+
+// ===== 保存 =====
+async function savePlot(){
+
+const scenes=[];
+
+const titles=document.querySelectorAll(".sceneTitle");
+const places=document.querySelectorAll(".scenePlace");
+const chars=document.querySelectorAll(".sceneCharacters");
+const memos=document.querySelectorAll(".sceneMemo");
+const colors=document.querySelectorAll(".sceneColor");
+const images=document.querySelectorAll(".sceneImage");
+
+for(let i=0;i<titles.length;i++){
+
+let image=null;
+const file=images[i].files[0];
+
+if(file){
+image=await new Promise(r=>{
+const fr=new FileReader();
+fr.onload=()=>r(fr.result);
+fr.readAsDataURL(file);
+});
+}else{
+const prev=titles[i].closest(".scene").querySelector("img");
+if(prev) image=prev.src;
+}
+
+scenes.push({
+title:titles[i].value,
+place:places[i].value,
+characters:chars[i].value,
+memo:memos[i].value,
+color:colors[i].value,
+image
+});
+}
+
+const data={
+title:title.value,
+genre:genre.value,
+tags:tags.value,
+date:date.value,
+time:time.value,
+scenes,
+created:Date.now()
+};
+
+const tx=db.transaction(["plots"],"readwrite");
+const store=tx.objectStore("plots");
+
+if(editingId){
+data.id=editingId;
+store.put(data);
+editingId=null;
+document.getElementById("saveBtn").textContent="保存";
+}else{
+store.add(data);
+}
+
+tx.oncomplete=()=>{
+clearForm();
+loadPlots();
+};
+}
+
+// ===== 編集 =====
+function editPlot(id){
+
+const tx=db.transaction(["plots"],"readonly");
+const store=tx.objectStore("plots");
+const req=store.get(id);
+
+req.onsuccess=()=>{
+const p=req.result;
+editingId=id;
+
+document.getElementById("saveBtn").textContent="更新";
+
+title.value=p.title;
+genre.value=p.genre;
+tags.value=p.tags;
+date.value=p.date;
+time.value=p.time;
+
+sceneContainer.innerHTML="";
+
+p.scenes.forEach(s=>{
+addScene(s);
+setTimeout(()=>{
+sceneContainer.lastChild.style.background=s.color;
+},0);
+});
+
+window.scrollTo({top:0,behavior:"smooth"});
+};
+}
+
+// ===== 初期化 =====
+function clearForm(){
+title.value="";
+genre.value="";
+tags.value="";
+date.value="";
+time.value="";
+sceneContainer.innerHTML="";
+addScene();
+editingId=null;
+document.getElementById("saveBtn").textContent="保存";
+}
+
+// ===== 一覧 =====
+function loadPlots(){
+
+const tx=db.transaction(["plots"],"readonly");
+const store=tx.objectStore("plots");
+const req=store.getAll();
+
+req.onsuccess=()=>{
+plotList.innerHTML="";
+
+req.result.sort((a,b)=>b.created-a.created)
+.forEach(p=>{
+
+plotList.innerHTML+=`
+<div class="card" onclick="editPlot(${p.id})">
+
+<h2>${p.title}</h2>
+
+<div class="meta">
+${p.genre} / ${p.tags}<br>
+${p.date} ${p.time}
+</div>
+
+${p.scenes.map(s=>`
+<div class="scene" style="background:${s.color||'#fff'}">
+
+<h3>${s.title||"無題"}</h3>
+
+<div class="meta">
+${s.place||""} / ${s.characters||""}
+</div>
+
+<p>${(s.memo||"").replace(/\n/g,"<br>")}</p>
+
+${s.image?`<img src="${s.image}">`:""}
+
+</div>
+`).join("")}
+
+<button class="deleteBtn"
+onclick="event.stopPropagation();deletePlot(${p.id})">
+削除
+</button>
+
+</div>
+`;
+});
+};
+}
+
+// ===== 削除 =====
+function deletePlot(id){
+if(!confirm("削除する？")) return;
+
+const tx=db.transaction(["plots"],"readwrite");
+const store=tx.objectStore("plots");
+store.delete(id);
+
+tx.oncomplete=()=>loadPlots();
+}
+
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js');
+  });
+}
+</script>
+
+</body>
+</html>
